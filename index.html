@@ -1224,6 +1224,15 @@ function cleanDate(v){
 }
 
 // 재통화 값 파싱 (날짜 + 오전/오후 n시)
+/* 메모 등록일시: 'YYYY-MM-DD HH:mm' 고정 형식 (시트가 날짜로 자동 변환해도 같은 모양으로 보이게) */
+function memoStampNow(){
+  const n=new Date(), p=x=>String(x).padStart(2,'0');
+  return n.getFullYear()+'-'+p(n.getMonth()+1)+'-'+p(n.getDate())+' '+p(n.getHours())+':'+p(n.getMinutes());
+}
+function memoStampShow(v){
+  const m=String(v||'').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+  return m ? (m[1]+' '+m[2]) : String(v||'');
+}
 function parseRecall(val){
   if(!val) return {date:'',ampm:'오전',hour:'1',min:'00'};
   const parts = String(val).split(' ');
@@ -2826,7 +2835,7 @@ async function deleteEntry(idx){
 function openDetail(idx){
   const d=data[idx];
   document.getElementById('modal-title').textContent=d.파트너스명||'상세 정보';
-  const fields=[['담당자',d.담당자],['센터',d.센터],['인입날짜',d.인입날짜],['가코드',d.가코드],['생년월일',d.생년월일],['경력 구분',d.경력구분],['직업',d.직업],['전화번호',d.전화번호],['상담 가능시간',d.상담가능시간],['재통화 일정',d.재통화일정],['상담이력 및 특이사항',d.상담이력],['응시날짜',d.응시날짜],['구분',d.구분],['지역',d.지역],['시험시간',d.시험시간],['합격(날짜)',d.합격날짜],['담당EM',d.배정지점장],['위촉 여부',d.위촉여부],['위촉코드',d.위촉코드],['보장분석 동의',d.보장분석동의],['브릿지콜',d.브릿지콜],['가계약',d.가계약],['📝 메모',d.메모],['메모 등록일시',d.메모등록일시],['등록일시',d.등록일시]];
+  const fields=[['담당자',d.담당자],['센터',d.센터],['인입날짜',d.인입날짜],['가코드',d.가코드],['생년월일',d.생년월일],['경력 구분',d.경력구분],['직업',d.직업],['전화번호',d.전화번호],['상담 가능시간',d.상담가능시간],['재통화 일정',d.재통화일정],['상담이력 및 특이사항',d.상담이력],['응시날짜',d.응시날짜],['구분',d.구분],['지역',d.지역],['시험시간',d.시험시간],['합격(날짜)',d.합격날짜],['담당EM',d.배정지점장],['위촉 여부',d.위촉여부],['위촉코드',d.위촉코드],['보장분석 동의',d.보장분석동의],['브릿지콜',d.브릿지콜],['가계약',d.가계약],['📝 메모',d.메모],['메모 등록일시',memoStampShow(d.메모등록일시)],['등록일시',d.등록일시]];
   document.getElementById('modal-body').innerHTML=fields.map(([k,v])=>`<div class="modal-field"><span class="modal-key">${k}</span><span>${v||'-'}</span></div>`).join('');
   const canDel=isAdmin||d.담당자===currentUser;
   document.getElementById('modal-del-btn').style.display=canDel?'':'none';
@@ -2889,7 +2898,7 @@ function openEdit(idx){
   noteEntries_e = parseNoteLog(d.상담이력);
   renderNoteList('e');
   const memoDateEl = document.getElementById('e-메모-date');
-  if(memoDateEl) memoDateEl.textContent = d.메모등록일시 ? ('등록: '+d.메모등록일시) : '';
+  if(memoDateEl) memoDateEl.textContent = d.메모등록일시 ? ('등록: '+memoStampShow(d.메모등록일시)) : '';
   document.getElementById('edit-modal').classList.add('open');
 }
 
@@ -2915,7 +2924,7 @@ async function saveEdit(){
       배정지점장:get('e-배정지점장'), 위촉여부:get('e-위촉여부'), 위촉코드:get('e-위촉코드'), 배당:newBaeDang,
       배당일:(newBaeDang ? todayStr : ''),
       보장분석동의:get('e-보장분석동의'), 브릿지콜:get('e-브릿지콜'), 가계약:get('e-가계약'), 메모:newMemo0,
-      메모등록일시:(newMemo0 ? new Date().toLocaleString() : ''),
+      메모등록일시:(newMemo0 ? memoStampNow() : ''),
       등록일시:new Date().toLocaleString()
     };
     const ok=await addRow(entry);
@@ -2948,7 +2957,7 @@ async function saveEdit(){
   const newMemo=get('e-메모');
   if(newMemo !== String(d.메모||'').trim()){
     /* ★ 메모 내용이 실제로 바뀐 경우에만 메모 등록일시를 새로 찍음 (지웠으면 날짜도 비움) */
-    d.메모등록일시 = newMemo ? new Date().toLocaleString() : '';
+    d.메모등록일시 = newMemo ? memoStampNow() : '';
   }
   d.메모=newMemo;
   d.수정일시=new Date().toLocaleString();
@@ -4670,7 +4679,7 @@ var XL = (function(){
   const P_FIELDS = ['담당자','센터','인입날짜','가코드','파트너스명','생년월일','경력구분','직업',
     '전화번호','상담가능시간','재통화일정','재통화완료','재통화완료일시','상담이력',
     '응시날짜','구분','지역','시험시간','합격날짜',
-    '보장분석동의','브릿지콜','가계약','배정지점장','위촉여부','위촉코드','배당','배당일','메모','등록일시','수정일시'];
+    '보장분석동의','브릿지콜','가계약','배정지점장','위촉여부','위촉코드','배당','배당일','메모','메모등록일시','등록일시','수정일시'];
 
   /* 엑셀 헤더(보기 좋은 이름) ↔ 실제 항목 */
   const P_ALIAS = { '담당EM':'배정지점장', '보장분석 동의':'보장분석동의', '재통화 일정':'재통화일정' };
