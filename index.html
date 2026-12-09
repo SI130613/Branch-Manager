@@ -1853,6 +1853,7 @@ function verifyCode(name, code, _retriesLeft){
         throw new Error('ACCESS_BLOCKED');
       }
       if(!rows.length) return null;                       // 명단에 없음 → 아래 최종 단계에서 차단됨
+      window._dupMgrName = rows.filter(m=>!isMgrInactiveStatus(m.상태)).length > 1;   // 동명이인 여부
 
       const withCode = rows.filter(m=>String(m.위촉코드||'').trim() !== '');
       if(!withCode.length){                               // 위촉코드 미등록
@@ -2011,7 +2012,18 @@ function doLogout(auto){
   switchTab('list');
 }
 
-function getVisibleData(){return isAdmin?data:data.filter(d=>d.담당자===currentUser);}
+/* ★ 동명이인 지점장 구분: 같은 이름의 정상 지점장이 2명 이상이면 '이름 + 센터'가 모두 맞는 파트너스만 본인 것.
+   (센터가 비어 있는 예전 데이터는 어느 쪽에도 보임) */
+function isMine(d){
+  if(isAdmin) return true;
+  if(!d || d.담당자 !== currentUser) return false;
+  if(window._dupMgrName && currentCenter){
+    const c = String(d.센터||'').trim();
+    if(c && c !== String(currentCenter).trim()) return false;
+  }
+  return true;
+}
+function getVisibleData(){return isAdmin?data:data.filter(isMine);}
 
 function switchTab(t){
   ['list','add','stats','sales','wichok','mgrinfo'].forEach((n,i)=>{
@@ -2737,7 +2749,7 @@ function renderTable(){
       const rTime=rParts.length>1?rParts.slice(1).join(' '):'';
       recallCell=`<span class="badge ${bc}">${rDate}</span><br><span style="font-size:10px;color:#666">${rTime}</span> <span style="font-size:10px;color:#aaa">${lb}</span>`;
     }
-    const canEdit=isAdmin||d.담당자===currentUser;
+    const canEdit=isMine(d);
     const isSel=DEL.has(d.id);
     return`<tr${isSel?' class="sel"':rowCls} style="cursor:pointer" onclick="openEdit(${ri})">
       <td style="text-align:center" onclick="event.stopPropagation()">${
@@ -2952,7 +2964,7 @@ function clearForm(){
 
 async function deleteEntry(idx){
   if(busySaving) return;
-  if(!isAdmin&&data[idx].담당자!==currentUser){alert('본인 데이터만 삭제할 수 있습니다.');return;}
+  if(!isAdmin&&!isMine(data[idx])){alert('본인 데이터만 삭제할 수 있습니다.');return;}
   if(!confirm(`"${data[idx].파트너스명}" 데이터를 삭제하시겠습니까?`))return;
   const target=data[idx];
   const ok=await deleteRow(target.id);
@@ -2969,10 +2981,10 @@ function openDetail(idx){
   document.getElementById('modal-title').textContent=d.파트너스명||'상세 정보';
   const fields=[['담당자',d.담당자],['센터',d.센터],['인입날짜',d.인입날짜],['가코드',d.가코드],['생년월일',d.생년월일],['경력 구분',d.경력구분],['직업',d.직업],['전화번호',d.전화번호],['상담 가능시간',d.상담가능시간],['재통화 일정',d.재통화일정],['상담이력 및 특이사항',d.상담이력],['응시날짜',d.응시날짜],['구분',d.구분],['지역',d.지역],['시험시간',d.시험시간],['합격(날짜)',d.합격날짜],['담당EM',d.배정지점장],['위촉 여부',d.위촉여부],['위촉코드',d.위촉코드],['보장분석 동의',d.보장분석동의],['브릿지콜',d.브릿지콜],['가계약',d.가계약],['📝 메모',d.메모],['메모 등록일시',memoStampShow(d.메모등록일시)],['등록일시',d.등록일시]];
   document.getElementById('modal-body').innerHTML=fields.map(([k,v])=>`<div class="modal-field"><span class="modal-key">${k}</span><span>${v||'-'}</span></div>`).join('');
-  const canDel=isAdmin||d.담당자===currentUser;
+  const canDel=isMine(d);
   document.getElementById('modal-del-btn').style.display=canDel?'':'none';
   document.getElementById('modal-del-btn').onclick=()=>deleteEntry(idx);
-  const canEdit2=isAdmin||d.담당자===currentUser;
+  const canEdit2=isMine(d);
   document.getElementById('modal-edit-btn').style.display=canEdit2?'':' none';
   document.getElementById('modal-edit-btn').onclick=()=>{closeModal('detail-modal');openEdit(idx);};
   document.getElementById('detail-modal').classList.add('open');
@@ -4181,7 +4193,7 @@ var MGR = (function(){
     items.forEach(it=>{
       let idx = -1;
       if(it.위촉코드) idx = list.findIndex(m => codeOf(m) && codeOf(m) === it.위촉코드);
-      if(idx < 0)     idx = list.findIndex(m => String(m.지점장명||'').trim() === it.지점장명);
+      if(idx < 0)     idx = list.findIndex(m => String(m.지점장명||'').trim() === it.지점장명 && !(it.위촉코드 && codeOf(m) && codeOf(m) !== it.위촉코드));
       if(idx >= 0){
         const m = Object.assign({}, list[idx]);
         m.월매출목표 = it.월매출목표;
@@ -5211,6 +5223,22 @@ var XL = (function(){
     reader.readAsArrayBuffer(file);
   }
 
+  /* ★ 지점장 업로드 매칭: 위촉코드가 둘 다 있으면 '코드가 같을 때만' 같은 사람 (동명이인 보호)
+     한쪽에 코드가 없으면 이름으로 매칭 */
+  function findMgrIdx(arr, o){
+    const nm = String(o.지점장명||'').trim();
+    const cd = String(o.위촉코드||'').replace(/[^0-9]/g,'');
+    if(cd){
+      const byCode = arr.findIndex(x=>String(x.위촉코드||'').replace(/[^0-9]/g,'') === cd);
+      if(byCode >= 0) return byCode;
+    }
+    return arr.findIndex(x=>{
+      if(String(x.지점장명||'').trim() !== nm) return false;
+      const xc = String(x.위촉코드||'').replace(/[^0-9]/g,'');
+      return !(cd && xc && cd !== xc);                 // 코드가 서로 다르면 다른 사람
+    });
+  }
+
   function apply(){
     if(!parsed || !parsed.length) return;
     const btn = document.getElementById('xl-apply');
@@ -5226,7 +5254,8 @@ var XL = (function(){
         /* ★ 업로드 파일에 없는 항목(월매출목표·상태·폐쇄일 등)과 담당코치는 기존 값을 보존 */
         const oldList = MGR.getList();
         next = parsed.map(o=>{
-          const old = oldList.find(x=>String(x.지점장명||'').trim() === String(o.지점장명||'').trim());
+          const oi = findMgrIdx(oldList, o);
+          const old = oi >= 0 ? oldList[oi] : null;
           const merged = Object.assign({}, old || {}, o);
           if(old && !String(o.담당코치||'').trim() && old.담당코치) merged.담당코치 = old.담당코치;
           return merged;
@@ -5236,7 +5265,7 @@ var XL = (function(){
            (업로드 파일에 빈 칸으로 둔 기존 항목은 그대로 유지됩니다) */
         next = MGR.getList().slice();
         parsed.forEach(o=>{
-          const i = next.findIndex(x=>String(x.지점장명||'').trim() === String(o.지점장명||'').trim());
+          const i = findMgrIdx(next, o);
           if(i >= 0){
             const merged = Object.assign({}, next[i]);
             Object.keys(o).forEach(k=>{
@@ -5272,7 +5301,7 @@ var XL = (function(){
         btn.disabled = false; btn.textContent = '반영하기'; return;
       }
       /* 관리자=전체 교체 / 지점장=본인 것만 교체 (남의 데이터는 그대로 보존) */
-      const keep = isAdmin ? [] : data.filter(d=>d.담당자 !== currentUser);
+      const keep = isAdmin ? [] : data.filter(d=>!isMine(d));
       const finalRows = keep.concat(parsed);
 
       /* 안전장치: 화면에 데이터가 없는 상태(불러오기 실패 등)에서는 교체 금지 */
@@ -5336,7 +5365,7 @@ var DEL = (function(){
   }
 
   function toggleAll(on){
-    const list = getFilteredPartners().filter(d=>isAdmin || d.담당자===currentUser);
+    const list = getFilteredPartners().filter(d=>isMine(d));
     list.forEach(d=>{ if(on) SEL.add(String(d.id)); else SEL.delete(String(d.id)); });
     renderTable();
   }
@@ -5350,7 +5379,7 @@ var DEL = (function(){
       btn.textContent = SEL.size ? `🗑 선택 삭제 (${SEL.size})` : '🗑 선택 삭제';
     }
     if(all){
-      const usable = (filtered||[]).filter(d=>isAdmin || d.담당자===currentUser);
+      const usable = (filtered||[]).filter(d=>isMine(d));
       const picked = usable.filter(d=>SEL.has(String(d.id))).length;
       all.checked = usable.length>0 && picked===usable.length;
       all.indeterminate = picked>0 && picked<usable.length;
